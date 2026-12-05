@@ -206,6 +206,22 @@ function decideGhost( game, g ) {
     return;
   }
 
+  // Asustado: huir - maximizar Manhattan a Pacman (prioridad sobre scatter/kind).
+  if ( g.fright && !g.eaten ) {
+    let best = choices[ 0 ];
+    let bestDist = -Infinity;
+    for ( const dir of choices ) {
+      const d = DIRS[ dir ];
+      const dist = Math.abs( g.x + d.x - px ) + Math.abs( g.y + d.y - py );
+      if ( dist > bestDist ) {
+        bestDist = dist;
+        best = dir;
+      }
+    }
+    g.dir = best;
+    return;
+  }
+
   // Scatter: Manhattan hacia la esquina propia.
   if ( g.inScatter ) {
     const c = SCATTER_CORNERS[ idx ];
