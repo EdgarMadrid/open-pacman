@@ -196,6 +196,12 @@ function decideGhost( game, g ) {
   const gx = Math.round( g.x );
   const gy = Math.round( g.y );
   if ( gy >= 13 && gy <= 15 && gx >= 11 && gx <= 16 ) {
+    // Fantasma comido que llego: renacer.
+    if ( g.eaten ) {
+      g.eaten = false;
+      g.fright = false;
+      g.speed = GHOST_SPEED;
+    }
     if ( ( gx === 13 || gx === 14 ) && canMove( grid, gx, gy, 'up', 'ghost' ) ) {
       g.dir = 'up';
     } else {
@@ -203,6 +209,12 @@ function decideGhost( game, g ) {
       if ( canMove( grid, gx, gy, toward, 'ghost' ) ) g.dir = toward;
       else g.dir = choices[ 0 ];
     }
+    return;
+  }
+
+  // Comido (ojos): volver a la pen por la puerta (13, 12).
+  if ( g.eaten ) {
+    g.dir = bestDir( g, choices, 13, 12 );
     return;
   }
 
@@ -350,15 +362,24 @@ function update( game, dt ) {
   game.ghosts.forEach( ( g ) => moveGhost( game, g ) );
 
   for ( const g of game.ghosts ) {
-    if ( collides( game.pacman, g ) ) {
-      game.lives--;
-      if ( game.lives <= 0 ) {
-        game.state = 'lost';
-        return;
-      }
-      resetPositions( game );
-      break;
+    if ( !collides( game.pacman, g ) ) continue;
+    if ( g.eaten ) continue;
+    if ( g.fright ) {
+      // Comer fantasma asustado: puntos en cadena.
+      game.score += FRIGHT_CHAIN[ game.frightChain ];
+      game.frightChain = Math.min( game.frightChain + 1, FRIGHT_CHAIN.length - 1 );
+      g.eaten = true;
+      g.fright = false;
+      g.speed = GHOST_SPEED;
+      continue;
     }
+    game.lives--;
+    if ( game.lives <= 0 ) {
+      game.state = 'lost';
+      return;
+    }
+    resetPositions( game );
+    break;
   }
 
   if ( game.dotsRemaining <= 0 ) game.state = 'won';
