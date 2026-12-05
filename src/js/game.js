@@ -16,6 +16,8 @@ const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 const HUNT_TIME = 7;    // segundos en caza antes de scatter
 const SCATTER_TIME = 5; // segundos en scatter antes de volver a cazar
 const FRIGHT_TIME = 10; // segundos de modo asustado
+const FRIGHT_PAC_SPEED = 0.15;
+const FRIGHT_GHOST_SPEED = 0.05;
 const FRIGHT_CHAIN = [ 200, 400, 800, 1600 ];
 // Esquina de scatter por fantasma (mismo orden que GHOST_STARTS).
 const SCATTER_CORNERS = [
@@ -63,6 +65,8 @@ function createGame() {
       releaseTimer: 0,
       patrolTimer: 0,
       patrolIdx: 0,
+      fright: false,
+      eaten: false,
     } ) ),
   };
 }
@@ -133,8 +137,12 @@ function movePacman( game ) {
       game.frightTimer = FRIGHT_TIME;
       game.frightChain = 0;
       game.ghosts.forEach( ( g ) => {
-        if ( !g.eaten ) g.fright = true;
+        if ( !g.eaten ) {
+          g.fright = true;
+          g.speed = FRIGHT_GHOST_SPEED;
+        }
       } );
+      game.pacman.speed = FRIGHT_PAC_SPEED;
     }
     // Si no puede seguir, se detiene en la celda.
     if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
@@ -264,10 +272,16 @@ function resetPositions( game ) {
   p.y = PACMAN_START.y;
   p.dir = 'left';
   p.nextDir = null;
+  p.speed = PACMAN_SPEED;
+  // Perder vida cancela el modo asustado.
+  game.frightTimer = 0;
   game.ghosts.forEach( ( g, i ) => {
     g.x = GHOST_STARTS[ i ].x;
     g.y = GHOST_STARTS[ i ].y;
     g.dir = 'up';
+    g.speed = GHOST_SPEED;
+    g.fright = false;
+    g.eaten = false;
     g.scatterTimer = HUNT_TIME + i * 2;
     g.inScatter = false;
     g.releaseTimer = 0;
@@ -282,6 +296,22 @@ function collides( a, b ) {
 
 function update( game, dt ) {
   game.time = ( game.time || 0 ) + dt;
+
+  // Modo asustado: decrementar timer y restaurar al acabar.
+  if ( game.frightTimer > 0 ) {
+    game.frightTimer -= dt;
+    if ( game.frightTimer <= 0 ) {
+      game.frightTimer = 0;
+      game.pacman.speed = PACMAN_SPEED;
+      game.ghosts.forEach( ( g ) => {
+        if ( !g.eaten ) {
+          g.fright = false;
+          g.speed = GHOST_SPEED;
+        }
+      } );
+    }
+  }
+
   game.ghosts.forEach( ( g ) => {
     g.releaseTimer += dt;
     if ( g.releaseTimer >= g.releaseDelay ) {
