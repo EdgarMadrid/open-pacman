@@ -67,6 +67,7 @@ function createGame() {
       patrolIdx: 0,
       fright: false,
       eaten: false,
+      waiting: false,
     } ) ),
   };
 }
@@ -192,6 +193,31 @@ const PATROL_POINTS = [
 ];
 const PATROL_INTERVAL = 5; // segundos por punto de patrulla
 
+// Campo de distancias BFS desde el interior de la pen (13,13) para los ojos.
+// Estático: los muros no cambian. La puerta (3) es transitable para los ojos.
+let EYE_DIST = null;
+function buildEyeDist() {
+  const H = MAZE.length;
+  const W = MAZE[ 0 ].length;
+  const dist = Array.from( { length: H }, () => new Array( W ).fill( Infinity ) );
+  const queue = [ [ 13, 13 ] ];
+  dist[ 13 ][ 13 ] = 0;
+  while ( queue.length ) {
+    const [ x, y ] = queue.shift();
+    for ( const d of Object.values( DIRS ) ) {
+      let nx = x + d.x;
+      const ny = y + d.y;
+      if ( ny === TUNNEL_ROW ) nx = ( nx + W ) % W; // tunel con wrap
+      if ( ny < 0 || ny >= H || nx < 0 || nx >= W ) continue;
+      if ( MAZE[ ny ][ nx ] === 1 ) continue;
+      if ( dist[ ny ][ nx ] !== Infinity ) continue;
+      dist[ ny ][ nx ] = dist[ y ][ x ] + 1;
+      queue.push( [ nx, ny ] );
+    }
+  }
+  return dist;
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const p = game.pacman;
@@ -211,11 +237,18 @@ function decideGhost( game, g ) {
   const gx = Math.round( g.x );
   const gy = Math.round( g.y );
   if ( gy >= 13 && gy <= 15 && gx >= 11 && gx <= 16 ) {
-    // Fantasma comido que llego: renacer.
+    // Ojo que llego: navegar a su posicion inicial y ahi esperar.
     if ( g.eaten ) {
-      g.eaten = false;
-      g.fright = false;
-      g.speed = GHOST_SPEED;
+      const home = GHOST_STARTS[ idx ];
+      if ( gx === home.x && gy === home.y ) {
+        g.eaten = false;
+        g.fright = false;
+        g.speed = GHOST_SPEED;
+        g.waiting = true;
+        return;
+      }
+      g.dir = bestDir( g, choices, home.x, home.y );
+      return;
     }
     if ( ( gx === 13 || gx === 14 ) && canMove( grid, gx, gy, 'up', 'ghost' ) ) {
       g.dir = 'up';
@@ -227,9 +260,23 @@ function decideGhost( game, g ) {
     return;
   }
 
-  // Comido (ojos): volver a la pen - objetivo interior (13, 13), cruzando la puerta.
+  // Comido (ojos): seguir el gradiente BFS hacia el interior de la pen.
+  // Los ojos pueden revertir libremente (evita ciclos del greedy).
   if ( g.eaten ) {
-    g.dir = bestDir( g, choices, 13, 13 );
+    if ( !EYE_DIST ) EYE_DIST = buildEyeDist();
+    let best = null;
+    let bestDist = Infinity;
+    for ( const dir of Object.keys( DIRS ) ) {
+      if ( !canMove( grid, g.x, g.y, dir, 'eye' ) ) continue;
+      const nx = Math.round( g.x ) + DIRS[ dir ].x;
+      const ny = Math.round( g.y ) + DIRS[ dir ].y;
+      const nd = EYE_DIST[ ny ] ? EYE_DIST[ ny ][ nx ] : Infinity;
+      if ( nd < bestDist ) {
+        bestDist = nd;
+        best = dir;
+      }
+    }
+    g.dir = best || choices[ 0 ];
     return;
   }
 
@@ -296,17 +343,34 @@ function moveGhost( game, g ) {
   // Bloqueado en la pen hasta cumplir su retraso de salida.
   if ( g.releaseTimer < g.releaseDelay ) return;
 
-  if ( aligned( g.x ) && aligned( g.y ) ) {
-    g.x = Math.round( g.x );
-    g.y = Math.round( g.y );
-    decideGhost( game, g );
-    if ( !canMove( grid, g.x, g.y, g.dir, g.eaten ? 'eye' : 'ghost' ) ) return;
+  // Ojo renacido: espera en la pen hasta que termine el asustado.
+  if ( g.waiting ) {
+    if ( game.frightTimer <= 0 ) g.waiting = false;
+    else return;
   }
 
-  const d = DIRS[ g.dir ];
-  g.x += d.x * g.speed;
-  g.y += d.y * g.speed;
-  wrapTunnel( g, width );
+  let dist = g.speed;
+  // Avanzar por tramos hasta cada frontera de celda: con fase fraccional
+  // (comido a mitad de celda) el paso 0.1 puede no alinear nunca jamas.
+  while ( dist > 1e-9 ) {
+    if ( aligned( g.x ) && aligned( g.y ) ) {
+      g.x = Math.round( g.x );
+      g.y = Math.round( g.y );
+      decideGhost( game, g );
+      if ( !canMove( grid, g.x, g.y, g.dir, g.eaten ? 'eye' : 'ghost' ) ) return;
+    }
+    const d = DIRS[ g.dir ];
+    const pos = d.x !== 0 ? g.x : g.y;
+    const forward = ( d.x || d.y ) > 0;
+    const boundary = forward
+      ? Math.floor( pos + 1e-6 ) + 1
+      : Math.ceil( pos - 1e-6 ) - 1;
+    const step = Math.min( dist, Math.abs( boundary - pos ) );
+    if ( d.x !== 0 ) g.x += d.x * step;
+    else g.y += d.y * step;
+    wrapTunnel( g, width );
+    dist -= step;
+  }
 }
 
 function resetPositions( game ) {
@@ -325,6 +389,7 @@ function resetPositions( game ) {
     g.speed = GHOST_SPEED;
     g.fright = false;
     g.eaten = false;
+    g.waiting = false;
     g.scatterTimer = HUNT_TIME + i * 2;
     g.inScatter = false;
     g.releaseTimer = 0;
@@ -351,6 +416,7 @@ function update( game, dt ) {
           g.fright = false;
           g.speed = GHOST_SPEED;
         }
+        g.waiting = false; // renacer y salir del pen
       } );
     }
   }
@@ -386,6 +452,8 @@ function update( game, dt ) {
       g.eaten = true;
       g.fright = false;
       g.speed = GHOST_SPEED;
+      // Inversion inmediata (clasico): evita entrar por inercia a un muro.
+      g.dir = OPPOSITE[ g.dir ];
       continue;
     }
     game.lives--;
