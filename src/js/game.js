@@ -15,6 +15,8 @@ const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 
 const HUNT_TIME = 7;    // segundos en caza antes de scatter
 const SCATTER_TIME = 5; // segundos en scatter antes de volver a cazar
+const FRIGHT_TIME = 10; // segundos de modo asustado
+const FRIGHT_CHAIN = [ 200, 400, 800, 1600 ];
 // Esquina de scatter por fantasma (mismo orden que GHOST_STARTS).
 const SCATTER_CORNERS = [
   { x: 25, y: 1 }, // esquina superior derecha  (agresivo)
@@ -31,7 +33,7 @@ function createGame() {
   grid[ PACMAN_START.y ][ PACMAN_START.x ] = 0;
 
   let dots = 0;
-  for ( const row of grid ) for ( const v of row ) if ( v === 2 ) dots++;
+  for ( const row of grid ) for ( const v of row ) if ( v === 2 || v === 4 ) dots++;
 
   return {
     state: 'start',
@@ -39,6 +41,8 @@ function createGame() {
     lives: 3,
     dotsRemaining: dots,
     grid,
+    frightTimer: 0,
+    frightChain: 0,
     pacman: {
       x: PACMAN_START.x,
       y: PACMAN_START.y,
@@ -115,11 +119,22 @@ function movePacman( game ) {
       p.dir = p.nextDir;
       p.nextDir = null;
     }
-    // Comer dot.
-    if ( grid[ p.y ][ p.x ] === 2 ) {
+    // Comer dot o pellet.
+    const tile = grid[ p.y ][ p.x ];
+    if ( tile === 2 ) {
       grid[ p.y ][ p.x ] = 0;
       game.score += 10;
       game.dotsRemaining--;
+    } else if ( tile === 4 ) {
+      grid[ p.y ][ p.x ] = 0;
+      game.score += 50;
+      game.dotsRemaining--;
+      // Activar modo asustado: timer y cadena se reinician.
+      game.frightTimer = FRIGHT_TIME;
+      game.frightChain = 0;
+      game.ghosts.forEach( ( g ) => {
+        if ( !g.eaten ) g.fright = true;
+      } );
     }
     // Si no puede seguir, se detiene en la celda.
     if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
