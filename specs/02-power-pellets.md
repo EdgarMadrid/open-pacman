@@ -1,6 +1,6 @@
 # SPEC 02 — Power pellets en las 4 esquinas y modo asustado
 
-> **Estado:** Approved
+> **Estado:** Implemented
 > **Depende de:** SPEC 01
 > **Fecha:** 2026-12-05
 > **Objetivo:** Añadir un power pellet en cada esquina transitable del maze que, al comérselo, activa 10s de modo asustado: fantasmas azules que huyen, se pueden comer con puntos escalonados y sus ojos vuelven a la pen.
