@@ -84,8 +84,10 @@ function isWall( grid, x, y, actor, dir ) {
   const v = grid[ y ][ x ];
   if ( v === 1 ) return true;
   if ( v === 3 ) {
-    // Puerta pen: bloquea a pacman; a ghosts solo al salir (hacia arriba).
+    // Puerta pen: bloquea a pacman. A ghosts solo al salir (up);
+    // los ojos (eaten) pueden cruzarla en ambas direcciones.
     if ( actor === 'pacman' ) return true;
+    if ( actor === 'eye' ) return false;
     return dir !== 'up';
   }
   return false;
@@ -113,45 +115,57 @@ function movePacman( game ) {
   const p = game.pacman;
   const grid = game.grid;
   const width = grid[ 0 ].length;
+  let dist = p.speed;
 
-  if ( aligned( p.x ) && aligned( p.y ) ) {
-    p.x = Math.round( p.x );
-    p.y = Math.round( p.y );
+  // Avanzar por tramos, deteniendose en cada frontera de celda para girar,
+  // comer y chequear muros (necesario con velocidades que no dividen 1).
+  while ( dist > 1e-9 ) {
+    if ( aligned( p.x ) && aligned( p.y ) ) {
+      p.x = Math.round( p.x );
+      p.y = Math.round( p.y );
 
-    // Aplicar giro pendiente si es posible.
-    if ( p.nextDir && canMove( grid, p.x, p.y, p.nextDir, 'pacman' ) ) {
-      p.dir = p.nextDir;
-      p.nextDir = null;
+      // Aplicar giro pendiente si es posible.
+      if ( p.nextDir && canMove( grid, p.x, p.y, p.nextDir, 'pacman' ) ) {
+        p.dir = p.nextDir;
+        p.nextDir = null;
+      }
+      // Comer dot o pellet.
+      const tile = grid[ p.y ][ p.x ];
+      if ( tile === 2 ) {
+        grid[ p.y ][ p.x ] = 0;
+        game.score += 10;
+        game.dotsRemaining--;
+      } else if ( tile === 4 ) {
+        grid[ p.y ][ p.x ] = 0;
+        game.score += 50;
+        game.dotsRemaining--;
+        // Activar modo asustado: timer y cadena se reinician.
+        game.frightTimer = FRIGHT_TIME;
+        game.frightChain = 0;
+        game.ghosts.forEach( ( g ) => {
+          if ( !g.eaten ) {
+            g.fright = true;
+            g.speed = FRIGHT_GHOST_SPEED;
+          }
+        } );
+        game.pacman.speed = FRIGHT_PAC_SPEED;
+      }
+      // Si no puede seguir, se detiene en la celda.
+      if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
     }
-    // Comer dot o pellet.
-    const tile = grid[ p.y ][ p.x ];
-    if ( tile === 2 ) {
-      grid[ p.y ][ p.x ] = 0;
-      game.score += 10;
-      game.dotsRemaining--;
-    } else if ( tile === 4 ) {
-      grid[ p.y ][ p.x ] = 0;
-      game.score += 50;
-      game.dotsRemaining--;
-      // Activar modo asustado: timer y cadena se reinician.
-      game.frightTimer = FRIGHT_TIME;
-      game.frightChain = 0;
-      game.ghosts.forEach( ( g ) => {
-        if ( !g.eaten ) {
-          g.fright = true;
-          g.speed = FRIGHT_GHOST_SPEED;
-        }
-      } );
-      game.pacman.speed = FRIGHT_PAC_SPEED;
-    }
-    // Si no puede seguir, se detiene en la celda.
-    if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
+
+    const d = DIRS[ p.dir ];
+    const pos = d.x !== 0 ? p.x : p.y;
+    const forward = ( d.x || d.y ) > 0;
+    const boundary = forward
+      ? Math.floor( pos + 1e-6 ) + 1
+      : Math.ceil( pos - 1e-6 ) - 1;
+    const step = Math.min( dist, Math.abs( boundary - pos ) );
+    if ( d.x !== 0 ) p.x += d.x * step;
+    else p.y += d.y * step;
+    wrapTunnel( p, width );
+    dist -= step;
   }
-
-  const d = DIRS[ p.dir ];
-  p.x += d.x * p.speed;
-  p.y += d.y * p.speed;
-  wrapTunnel( p, width );
 }
 
 // Direccion que minimiza Manhattan hacia (tx,ty), sin reversion salvo callejon.
@@ -182,9 +196,10 @@ function decideGhost( game, g ) {
   const grid = game.grid;
   const p = game.pacman;
   const idx = game.ghosts.indexOf( g );
+  const actor = g.eaten ? 'eye' : 'ghost';
 
   const options = Object.keys( DIRS ).filter(
-    ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
+    ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, actor )
   );
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
@@ -212,9 +227,9 @@ function decideGhost( game, g ) {
     return;
   }
 
-  // Comido (ojos): volver a la pen por la puerta (13, 12).
+  // Comido (ojos): volver a la pen - objetivo interior (13, 13), cruzando la puerta.
   if ( g.eaten ) {
-    g.dir = bestDir( g, choices, 13, 12 );
+    g.dir = bestDir( g, choices, 13, 13 );
     return;
   }
 
@@ -285,7 +300,7 @@ function moveGhost( game, g ) {
     g.x = Math.round( g.x );
     g.y = Math.round( g.y );
     decideGhost( game, g );
-    if ( !canMove( grid, g.x, g.y, g.dir, 'ghost' ) ) return;
+    if ( !canMove( grid, g.x, g.y, g.dir, g.eaten ? 'eye' : 'ghost' ) ) return;
   }
 
   const d = DIRS[ g.dir ];
